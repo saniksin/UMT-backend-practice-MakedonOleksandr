@@ -16,4 +16,8 @@ export const MESSAGES = {
   bouquetDeleted: "Bouquet deleted",
   feedbackDeleted: "Feedback deleted",
   orderDeleted: "Order deleted",
+
+  unauthorized: "Authentication required",
+  forbidden: "You do not have permission to perform this action",
+  invalidCredentials: "Invalid username or password",
 };

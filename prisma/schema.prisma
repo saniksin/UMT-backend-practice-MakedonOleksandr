@@ -63,3 +63,13 @@ model Order {
   @@index([bouquetId])
   @@index([createdAt])
 }
+
+/// Back-office user (admin) allowed to manage the catalogue, feedbacks and
+/// orders. Password is stored as a bcrypt hash, never in plain text.
+model User {
+  id           Int      @id @default(autoincrement())
+  username     String   @unique
+  passwordHash String
+  role         String   @default("admin")
+  createdAt    DateTime @default(now())
+}

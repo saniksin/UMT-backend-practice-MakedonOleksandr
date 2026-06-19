@@ -37,4 +37,13 @@ export const config = {
     apiSecret: process.env.CLOUDINARY_API_SECRET,
     folder: process.env.CLOUDINARY_FOLDER ?? "flora",
   },
+  jwt: {
+    secret: process.env.JWT_SECRET ?? "change-me-in-production",
+    expiresIn: process.env.JWT_EXPIRES_IN ?? "1d",
+  },
+  // Admin account auto-provisioned on startup (username/password from env).
+  admin: {
+    username: process.env.ADMIN_USERNAME ?? "admin",
+    password: process.env.ADMIN_PASSWORD ?? "",
+  },
 };

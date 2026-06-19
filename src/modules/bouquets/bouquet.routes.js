@@ -1,5 +1,6 @@
 import { Router } from "express";
 
+import { requireAuth } from "../../middlewares/requireAuth.js";
 import { upload } from "../../middlewares/upload.js";
 import { validateBody, validateParams, validateQuery } from "../../middlewares/validate.js";
 import { idParamSchema } from "../../utils/commonSchemas.js";
@@ -8,28 +9,39 @@ import { createBouquetSchema, favoriteBouquetSchema, listBouquetsQuerySchema, up
 
 const router = Router();
 
+// Public reads.
 router.get("/", validateQuery(listBouquetsQuerySchema), bouquetController.list);
 // Declared before "/:id" so "favorites" isn't parsed as an id.
 router.get("/favorites", bouquetController.favorites);
 router.get("/:id", validateParams(idParamSchema), bouquetController.getById);
 
-// Create with an image upload (field name: "photo").
-router.post("/", upload.single("photo"), validateBody(createBouquetSchema), bouquetController.create);
+// Protected writes (admin JWT required). Order: auth → validate id → upload → validate body.
+router.post("/", requireAuth, upload.single("photo"), validateBody(createBouquetSchema), bouquetController.create);
 
-// Update text fields (empty body → 400 via updateBouquetSchema.min(1)).
-router.put("/:id", validateParams(idParamSchema), validateBody(updateBouquetSchema), bouquetController.update);
+router.put(
+  "/:id",
+  requireAuth,
+  validateParams(idParamSchema),
+  validateBody(updateBouquetSchema),
+  bouquetController.update
+);
 
-// Toggle / set the favorite flag.
 router.patch(
   "/:id/favorite",
+  requireAuth,
   validateParams(idParamSchema),
   validateBody(favoriteBouquetSchema),
   bouquetController.toggleFavorite
 );
 
-// Replace the bouquet photo (multipart/form-data, field "photo").
-router.patch("/:id/photo", validateParams(idParamSchema), upload.single("photo"), bouquetController.updatePhoto);
+router.patch(
+  "/:id/photo",
+  requireAuth,
+  validateParams(idParamSchema),
+  upload.single("photo"),
+  bouquetController.updatePhoto
+);
 
-router.delete("/:id", validateParams(idParamSchema), bouquetController.remove);
+router.delete("/:id", requireAuth, validateParams(idParamSchema), bouquetController.remove);
 
 export default router;

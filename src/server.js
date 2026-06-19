@@ -1,6 +1,7 @@
 import app from "./app.js";
 import { config } from "./config/env.js";
 import prisma from "./lib/prisma.js";
+import { ensureAdminUser } from "./modules/auth/auth.service.js";
 
 async function start() {
   // Fail fast if the database is unreachable.
@@ -11,6 +12,9 @@ async function start() {
     console.error("Database connection error:", error.message);
     process.exit(1);
   }
+
+  // Make sure the admin account exists (best-effort — don't block startup).
+  await ensureAdminUser().catch((error) => console.error("Admin provisioning failed:", error.message));
 
   const server = app.listen(config.port, () => {
     console.log(`🌸 Flora API running on http://localhost:${config.port}`);

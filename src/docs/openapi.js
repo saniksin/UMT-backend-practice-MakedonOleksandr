@@ -1,6 +1,7 @@
 // Hand-authored OpenAPI 3 document served at /api-docs (Swagger UI) and
-// /api-docs.json. Schemas are kept in sync with the Joi schemas and the Prisma
-// model (same field names, types and required fields).
+// /api-docs.json. Schemas stay in sync with the Joi schemas and the Prisma
+// model. Mutations require a Bearer JWT (obtained via POST /api/auth/login);
+// reads and placing an order are public.
 
 const Error = {
   type: "object",
@@ -13,9 +14,9 @@ const Bouquet = {
   properties: {
     id: { type: "integer", example: 1 },
     title: { type: "string", example: "Peach Meadow" },
-    description: { type: "string", example: "A soft arrangement of peach and blush roses." },
+    description: { type: "string" },
     price: { type: "integer", description: "Price in whole US dollars", example: 55 },
-    photoURL: { type: "string", example: "https://res.cloudinary.com/ddoti9rca/image/upload/flora/1700000000-rose.jpg" },
+    photoURL: { type: "string", example: "https://res.cloudinary.com/ddoti9rca/image/upload/flora/rose.jpg" },
     photoURL2x: { type: "string", nullable: true },
     alt: { type: "string", nullable: true },
     descriptionLong: { type: "string", nullable: true },
@@ -25,7 +26,6 @@ const Bouquet = {
   },
 };
 
-// Create: only client-supplied fields (no id/photoURL/createdAt/updatedAt).
 const BouquetCreate = {
   type: "object",
   required: ["title", "description", "price", "photo"],
@@ -41,7 +41,6 @@ const BouquetCreate = {
   },
 };
 
-// Update: nothing required (PUT updates the fields you send; empty body → 400).
 const BouquetUpdate = {
   type: "object",
   properties: {
@@ -116,9 +115,29 @@ const OrderCreate = {
   },
 };
 
-const idParam = { name: "id", in: "path", required: true, schema: { type: "integer", minimum: 1 } };
+const LoginCredentials = {
+  type: "object",
+  required: ["username", "password"],
+  properties: {
+    username: { type: "string", example: "admin" },
+    password: { type: "string", example: "your_admin_password" },
+  },
+};
 
+const LoginResponse = {
+  type: "object",
+  properties: {
+    token: { type: "string" },
+    user: {
+      type: "object",
+      properties: { id: { type: "integer" }, username: { type: "string" }, role: { type: "string" } },
+    },
+  },
+};
+
+const idParam = { name: "id", in: "path", required: true, schema: { type: "integer", minimum: 1 } };
 const errRef = { content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } };
+const PUBLIC = []; // operation-level override: no auth required
 const dataOf = (ref) => ({ type: "object", properties: { data: { $ref: ref } } });
 const listOf = (ref) => ({ type: "object", properties: { data: { type: "array", items: { $ref: ref } } } });
 
@@ -129,15 +148,17 @@ export const openapiSpec = {
     version: "1.0.0",
     description:
       "REST API for the Flora flower boutique. Resource **bouquets** (CRUD + favorite + photo upload to " +
-      "Cloudinary), plus **feedbacks** and **orders**. Errors are returned as `{ message }`.",
+      "Cloudinary), plus **feedbacks** and **orders**. Mutations require a Bearer JWT from " +
+      "`POST /api/auth/login`; reads and placing an order are public. Errors are `{ message }`.",
   },
   servers: [{ url: "/api", description: "Same host" }],
-  tags: [
-    { name: "Bouquets" },
-    { name: "Feedbacks" },
-    { name: "Orders" },
-  ],
+  tags: [{ name: "Auth" }, { name: "Bouquets" }, { name: "Feedbacks" }, { name: "Orders" }],
+  // Default: every operation needs a Bearer token unless it overrides with `security: []`.
+  security: [{ bearerAuth: [] }],
   components: {
+    securitySchemes: {
+      bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT" },
+    },
     schemas: {
       Error,
       Bouquet,
@@ -152,119 +173,102 @@ export const openapiSpec = {
       FeedbackCreate,
       Order,
       OrderCreate,
+      LoginCredentials,
+      LoginResponse,
     },
   },
   paths: {
+    "/auth/login": {
+      post: {
+        tags: ["Auth"],
+        summary: "Log in as admin → returns a JWT",
+        security: PUBLIC,
+        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/LoginCredentials" } } } },
+        responses: {
+          200: { description: "Token issued.", content: { "application/json": { schema: { $ref: "#/components/schemas/LoginResponse" } } } },
+          401: { description: "Invalid credentials.", ...errRef },
+        },
+      },
+    },
     "/bouquets": {
       get: {
         tags: ["Bouquets"],
-        summary: "List bouquets (all, or paginated when page/perPage given)",
+        summary: "List bouquets (all, or paginated with page/perPage)",
+        security: PUBLIC,
         parameters: [
           { name: "page", in: "query", schema: { type: "integer", minimum: 1 } },
           { name: "perPage", in: "query", schema: { type: "integer", minimum: 1, maximum: 100 } },
           { name: "search", in: "query", schema: { type: "string" } },
           { name: "favorite", in: "query", schema: { type: "boolean" } },
         ],
-        responses: {
-          200: { description: "List of bouquets.", content: { "application/json": { schema: { $ref: "#/components/schemas/PaginatedBouquets" } } } },
-          400: { description: "Invalid query.", ...errRef },
-        },
+        responses: { 200: { description: "List.", content: { "application/json": { schema: { $ref: "#/components/schemas/PaginatedBouquets" } } } }, 400: { description: "Invalid query.", ...errRef } },
       },
       post: {
         tags: ["Bouquets"],
-        summary: "Create a bouquet (image uploaded to Cloudinary)",
+        summary: "Create a bouquet (admin; image → Cloudinary)",
         requestBody: { required: true, content: { "multipart/form-data": { schema: { $ref: "#/components/schemas/BouquetCreate" } } } },
         responses: {
           201: { description: "Created.", content: { "application/json": { schema: dataOf("#/components/schemas/Bouquet") } } },
           400: { description: "Validation failed / image missing.", ...errRef },
+          401: { description: "Unauthorized.", ...errRef },
         },
       },
     },
     "/bouquets/favorites": {
-      get: {
-        tags: ["Bouquets"],
-        summary: "List favorite bouquets (homepage carousel)",
-        responses: { 200: { description: "Favorites.", content: { "application/json": { schema: listOf("#/components/schemas/Bouquet") } } } },
-      },
+      get: { tags: ["Bouquets"], summary: "List favorite bouquets", security: PUBLIC, responses: { 200: { description: "Favorites.", content: { "application/json": { schema: listOf("#/components/schemas/Bouquet") } } } } },
     },
     "/bouquets/{id}": {
       parameters: [idParam],
-      get: {
-        tags: ["Bouquets"],
-        summary: "Get a bouquet by id",
-        responses: {
-          200: { description: "The bouquet.", content: { "application/json": { schema: dataOf("#/components/schemas/Bouquet") } } },
-          404: { description: "Not found.", ...errRef },
-        },
-      },
+      get: { tags: ["Bouquets"], summary: "Get a bouquet by id", security: PUBLIC, responses: { 200: { description: "The bouquet.", content: { "application/json": { schema: dataOf("#/components/schemas/Bouquet") } } }, 404: { description: "Not found.", ...errRef } } },
       put: {
         tags: ["Bouquets"],
-        summary: "Update a bouquet (empty body → 400)",
+        summary: "Update a bouquet (admin; empty body → 400)",
         requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/BouquetUpdate" } } } },
-        responses: {
-          200: { description: "Updated.", content: { "application/json": { schema: dataOf("#/components/schemas/Bouquet") } } },
-          400: { description: "Empty / invalid body.", ...errRef },
-          404: { description: "Not found.", ...errRef },
-        },
+        responses: { 200: { description: "Updated.", content: { "application/json": { schema: dataOf("#/components/schemas/Bouquet") } } }, 400: { description: "Empty/invalid.", ...errRef }, 401: { description: "Unauthorized.", ...errRef }, 404: { description: "Not found.", ...errRef } },
       },
       delete: {
         tags: ["Bouquets"],
-        summary: "Delete a bouquet (also removes its Cloudinary image)",
-        responses: {
-          200: { description: "Deleted.", content: { "application/json": { schema: { type: "object", properties: { message: { type: "string" }, data: { $ref: "#/components/schemas/Bouquet" } } } } } },
-          404: { description: "Not found.", ...errRef },
-        },
+        summary: "Delete a bouquet (admin)",
+        responses: { 200: { description: "Deleted.", content: { "application/json": { schema: { type: "object", properties: { message: { type: "string" }, data: { $ref: "#/components/schemas/Bouquet" } } } } } }, 401: { description: "Unauthorized.", ...errRef }, 404: { description: "Not found.", ...errRef } },
       },
     },
     "/bouquets/{id}/favorite": {
       parameters: [idParam],
       patch: {
         tags: ["Bouquets"],
-        summary: "Toggle (or set) the favorite flag",
+        summary: "Toggle/set favorite (admin)",
         requestBody: { content: { "application/json": { schema: { type: "object", properties: { favorite: { type: "boolean" } } } } } },
-        responses: {
-          200: { description: "Updated.", content: { "application/json": { schema: dataOf("#/components/schemas/Bouquet") } } },
-          404: { description: "Not found.", ...errRef },
-        },
+        responses: { 200: { description: "Updated.", content: { "application/json": { schema: dataOf("#/components/schemas/Bouquet") } } }, 401: { description: "Unauthorized.", ...errRef }, 404: { description: "Not found.", ...errRef } },
       },
     },
     "/bouquets/{id}/photo": {
       parameters: [idParam],
       patch: {
         tags: ["Bouquets"],
-        summary: "Replace the bouquet photo (Cloudinary)",
+        summary: "Replace bouquet photo (admin; Cloudinary)",
         requestBody: { required: true, content: { "multipart/form-data": { schema: { type: "object", required: ["photo"], properties: { photo: { type: "string", format: "binary" } } } } } },
-        responses: {
-          200: { description: "Updated.", content: { "application/json": { schema: dataOf("#/components/schemas/Bouquet") } } },
-          400: { description: "Missing / invalid file.", ...errRef },
-          404: { description: "Not found.", ...errRef },
-        },
+        responses: { 200: { description: "Updated.", content: { "application/json": { schema: dataOf("#/components/schemas/Bouquet") } } }, 400: { description: "Missing/invalid file.", ...errRef }, 401: { description: "Unauthorized.", ...errRef }, 404: { description: "Not found.", ...errRef } },
       },
     },
     "/feedbacks": {
-      get: { tags: ["Feedbacks"], summary: "List all feedbacks", responses: { 200: { description: "Feedbacks.", content: { "application/json": { schema: listOf("#/components/schemas/Feedback") } } } } },
-      post: {
-        tags: ["Feedbacks"],
-        summary: "Create a feedback",
-        requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/FeedbackCreate" } } } },
-        responses: { 201: { description: "Created.", content: { "application/json": { schema: dataOf("#/components/schemas/Feedback") } } }, 400: { description: "Validation failed.", ...errRef } },
-      },
+      get: { tags: ["Feedbacks"], summary: "List all feedbacks", security: PUBLIC, responses: { 200: { description: "Feedbacks.", content: { "application/json": { schema: listOf("#/components/schemas/Feedback") } } } } },
+      post: { tags: ["Feedbacks"], summary: "Create a feedback (admin)", requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/FeedbackCreate" } } } }, responses: { 201: { description: "Created.", content: { "application/json": { schema: dataOf("#/components/schemas/Feedback") } } }, 400: { description: "Validation failed.", ...errRef }, 401: { description: "Unauthorized.", ...errRef } } },
     },
     "/feedbacks/{id}": {
       parameters: [idParam],
-      get: { tags: ["Feedbacks"], summary: "Get a feedback", responses: { 200: { description: "Feedback.", content: { "application/json": { schema: dataOf("#/components/schemas/Feedback") } } }, 404: { description: "Not found.", ...errRef } } },
-      put: { tags: ["Feedbacks"], summary: "Update a feedback", requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/FeedbackCreate" } } } }, responses: { 200: { description: "Updated.", content: { "application/json": { schema: dataOf("#/components/schemas/Feedback") } } }, 400: { description: "Invalid.", ...errRef }, 404: { description: "Not found.", ...errRef } } },
-      delete: { tags: ["Feedbacks"], summary: "Delete a feedback", responses: { 200: { description: "Deleted." }, 404: { description: "Not found.", ...errRef } } },
+      get: { tags: ["Feedbacks"], summary: "Get a feedback", security: PUBLIC, responses: { 200: { description: "Feedback.", content: { "application/json": { schema: dataOf("#/components/schemas/Feedback") } } }, 404: { description: "Not found.", ...errRef } } },
+      put: { tags: ["Feedbacks"], summary: "Update a feedback (admin)", requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/FeedbackCreate" } } } }, responses: { 200: { description: "Updated.", content: { "application/json": { schema: dataOf("#/components/schemas/Feedback") } } }, 401: { description: "Unauthorized.", ...errRef }, 404: { description: "Not found.", ...errRef } } },
+      delete: { tags: ["Feedbacks"], summary: "Delete a feedback (admin)", responses: { 200: { description: "Deleted." }, 401: { description: "Unauthorized.", ...errRef }, 404: { description: "Not found.", ...errRef } } },
     },
     "/orders": {
-      get: { tags: ["Orders"], summary: "List orders", parameters: [{ name: "page", in: "query", schema: { type: "integer" } }, { name: "perPage", in: "query", schema: { type: "integer" } }], responses: { 200: { description: "Orders.", content: { "application/json": { schema: { type: "object", properties: { data: { type: "array", items: { $ref: "#/components/schemas/Order" } }, meta: { $ref: "#/components/schemas/PaginationMeta" } } } } } } } },
-      post: { tags: ["Orders"], summary: "Place an order", requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/OrderCreate" } } } }, responses: { 201: { description: "Created.", content: { "application/json": { schema: dataOf("#/components/schemas/Order") } } }, 400: { description: "Validation failed.", ...errRef } } },
+      get: { tags: ["Orders"], summary: "List orders (admin)", parameters: [{ name: "page", in: "query", schema: { type: "integer" } }, { name: "perPage", in: "query", schema: { type: "integer" } }], responses: { 200: { description: "Orders.", content: { "application/json": { schema: { type: "object", properties: { data: { type: "array", items: { $ref: "#/components/schemas/Order" } }, meta: { $ref: "#/components/schemas/PaginationMeta" } } } } } }, 401: { description: "Unauthorized.", ...errRef } } },
+      post: { tags: ["Orders"], summary: "Place an order (public)", security: PUBLIC, requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/OrderCreate" } } } }, responses: { 201: { description: "Created.", content: { "application/json": { schema: dataOf("#/components/schemas/Order") } } }, 400: { description: "Validation failed.", ...errRef } } },
     },
     "/orders/{id}": {
       parameters: [idParam],
-      get: { tags: ["Orders"], summary: "Get an order", responses: { 200: { description: "Order.", content: { "application/json": { schema: dataOf("#/components/schemas/Order") } } }, 404: { description: "Not found.", ...errRef } } },
-      put: { tags: ["Orders"], summary: "Update an order", requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/OrderCreate" } } } }, responses: { 200: { description: "Updated.", content: { "application/json": { schema: dataOf("#/components/schemas/Order") } } }, 400: { description: "Invalid.", ...errRef }, 404: { description: "Not found.", ...errRef } } },
-      delete: { tags: ["Orders"], summary: "Delete an order", responses: { 200: { description: "Deleted." }, 404: { description: "Not found.", ...errRef } } },
+      get: { tags: ["Orders"], summary: "Get an order (admin)", responses: { 200: { description: "Order.", content: { "application/json": { schema: dataOf("#/components/schemas/Order") } } }, 401: { description: "Unauthorized.", ...errRef }, 404: { description: "Not found.", ...errRef } } },
+      put: { tags: ["Orders"], summary: "Update an order (admin)", requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/OrderCreate" } } } }, responses: { 200: { description: "Updated.", content: { "application/json": { schema: dataOf("#/components/schemas/Order") } } }, 401: { description: "Unauthorized.", ...errRef }, 404: { description: "Not found.", ...errRef } } },
+      delete: { tags: ["Orders"], summary: "Delete an order (admin)", responses: { 200: { description: "Deleted." }, 401: { description: "Unauthorized.", ...errRef }, 404: { description: "Not found.", ...errRef } } },
     },
   },
 };
