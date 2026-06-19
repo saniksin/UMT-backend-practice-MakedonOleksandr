@@ -31,6 +31,9 @@ app.use(
 );
 
 app.use(express.json());
+// Accept form-urlencoded too, so Swagger UI's OAuth2 password flow (login form)
+// can post credentials to /api/auth/login.
+app.use(express.urlencoded({ extended: true }));
 app.use(morgan(config.isProduction ? "short" : "dev"));
 
 // Liveness probe (useful for Render/Docker health checks).

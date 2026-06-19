@@ -154,9 +154,13 @@ export const openapiSpec = {
   servers: [{ url: "/api", description: "Same host" }],
   tags: [{ name: "Auth" }, { name: "Bouquets" }, { name: "Feedbacks" }, { name: "Orders" }],
   // Default: every operation needs a Bearer token unless it overrides with `security: []`.
-  security: [{ bearerAuth: [] }],
+  // Either: log in with username/password (adminLogin) OR paste a JWT (bearerAuth).
+  security: [{ adminLogin: [] }, { bearerAuth: [] }],
   components: {
     securitySchemes: {
+      // Swagger "Authorize" shows a username/password form and fetches the token.
+      adminLogin: { type: "oauth2", flows: { password: { tokenUrl: "/api/auth/login", scopes: {} } } },
+      // Alternative: paste a raw "Bearer <token>".
       bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT" },
     },
     schemas: {
