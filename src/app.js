@@ -1,0 +1,52 @@
+import cors from "cors";
+import express from "express";
+import helmet from "helmet";
+import morgan from "morgan";
+import swaggerUi from "swagger-ui-express";
+
+import { config } from "./config/env.js";
+import { HTTP_STATUS } from "./constants/httpStatus.js";
+import { openapiSpec } from "./docs/openapi.js";
+import { errorHandler } from "./middlewares/errorHandler.js";
+import { notFound } from "./middlewares/notFound.js";
+import apiRoutes from "./routes/index.js";
+
+const app = express();
+
+// Security headers.
+app.use(helmet());
+
+// CORS: when no origins are configured, reflect the request origin (open) —
+// otherwise allow only the whitelisted origins.
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin || config.corsOrigins.length === 0 || config.corsOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error(`CORS: origin ${origin} is not allowed`));
+    },
+    credentials: true,
+  })
+);
+
+app.use(express.json());
+app.use(morgan(config.isProduction ? "short" : "dev"));
+
+// Liveness probe (useful for Render/Docker health checks).
+app.get("/health", (_req, res) => {
+  res.status(HTTP_STATUS.OK).json({ status: "ok", uptime: process.uptime() });
+});
+
+// Interactive API docs.
+app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(openapiSpec));
+app.get("/api-docs.json", (_req, res) => res.json(openapiSpec));
+
+// API.
+app.use("/api", apiRoutes);
+
+// Unmatched routes + central error handler (must be last).
+app.use(notFound);
+app.use(errorHandler);
+
+export default app;
