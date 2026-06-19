@@ -24,7 +24,10 @@ app.use(
       if (!origin || config.corsOrigins.length === 0 || config.corsOrigins.includes(origin)) {
         return callback(null, true);
       }
-      return callback(new Error(`CORS: origin ${origin} is not allowed`));
+      // Disallowed origin: don't throw (that surfaces as a 500). Just omit the
+      // CORS headers — the browser blocks cross-origin reads, same-origin
+      // requests (e.g. the API's own Swagger UI) keep working.
+      return callback(null, false);
     },
     credentials: true,
   })
