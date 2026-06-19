@@ -39,6 +39,18 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(morgan(config.isProduction ? "short" : "dev"));
 
+// Root: a friendly landing so the bare domain returns 200 (not a 404) and
+// points visitors to the docs.
+app.get("/", (_req, res) => {
+  res.status(HTTP_STATUS.OK).json({
+    name: "Flora API",
+    status: "ok",
+    docs: "/api-docs",
+    health: "/health",
+    api: "/api",
+  });
+});
+
 // Liveness probe (useful for Render/Docker health checks).
 app.get("/health", (_req, res) => {
   res.status(HTTP_STATUS.OK).json({ status: "ok", uptime: process.uptime() });
